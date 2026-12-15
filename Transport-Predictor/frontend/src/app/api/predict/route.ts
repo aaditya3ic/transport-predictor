@@ -1,68 +1,31 @@
 import { NextResponse } from "next/server";
 
-export async function POST(request: Request) {
+export async function POST(req: Request) {
   try {
-    const body = await request.json();
-    const { mode, distance, inputs } = body;
-    const { hour, month, weather, congestion } = inputs;
-
-
-const response = await fetch('/api/predict', {
-  method: 'POST',
-  headers: {
-    'Content-Type': 'application/json',
-  },
-  body: JSON.stringify({
-    mode: "train", // Replace these hardcoded values with your actual variables if needed
-    route: "t1",
-    inputs: {
-      weather: 3,
-      congestion: 5,
-      hour: 16,
-      season: 2
+    const baseUrl = process.env.BACKEND_URL?.replace(/\/$/, "");
+    if (!baseUrl) {
+      return NextResponse.json(
+        { error: "BACKEND_URL is not configured" },
+        { status: 500 }
+      );
     }
-  })
-});
-      const data = await response.json();
-     return NextResponse.json(data);
-     
-    const peak = (hour >= 7 && hour <= 10) || (hour >= 17 && hour <= 21);
-    const winter = month === 12 || month <= 2;
-    const monsoon = month >= 6 && month <= 9;
-    
-    const raw: [string, number][] = mode === "flight"
-      ? [
-          ["Weather", 30 * weather], 
-          ["Airport congestion", 24 * congestion], 
-          ["Peak-hour rush", peak ? 10 : 0],
-          ["Monsoon season", monsoon ? 7 : 0], 
-          ["Distance and turnaround", distance / 450], 
-          ["Baseline", 5]
-        ]
-      : [
-          ["Weather", 20 * weather], 
-          ["Track congestion", 28 * congestion],
-          ["Winter fog", winter ? 32 * (0.4 + 0.6 * weather) : 0], 
-          ["Peak-hour traffic", peak ? 8 : 0],
-          ["Monsoon season", monsoon ? 10 : 0], 
-          ["Distance and halts", distance / 110], 
-          ["Baseline", 12]
-        ];
 
-    const delay = Math.round(raw.reduce((s, [, m]) => s + m, 0));
-    const mid = mode === "flight" ? 15 : 30;
-    
-    const prediction = {
-      delay,
-      probability: 1 / (1 + Math.exp(-(delay - mid) / 8)),
-      factors: raw.filter(([, m]) => m >= 1).sort((p, q) => q[1] - p[1]),
-    };
+    const body = await req.json();
+    const { mode, ...payload } = body;
+    const endpoint = mode === "train" ? "/api/predict/train" : "/api/predict/flight";
 
-    // Simulate network delay for realism
-    await new Promise((resolve) => setTimeout(resolve, 600));
+    const upstream = await fetch(`${baseUrl}${endpoint}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
 
-    return NextResponse.json(prediction);
+    const data = await upstream.json();
+    return NextResponse.json(data, { status: upstream.status });
   } catch (error) {
-    return NextResponse.json({ error: "Failed to process prediction" }, { status: 500 });
+    return NextResponse.json(
+      { error: "Prediction request failed" },
+      { status: 500 }
+    );
   }
 }

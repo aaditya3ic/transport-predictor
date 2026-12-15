@@ -444,13 +444,27 @@ export default function DelayAtlas() {
   }
 
   // Fetch prediction (debounced) whenever inputs change.
+
+// Fetch prediction (debounced) whenever inputs change.
   useEffect(() => {
     const ctrl = new AbortController();
     const t = setTimeout(async () => {
       setLoading(true);
       try {
-        const qs = new URLSearchParams({ mode, route: routeId, ...Object.fromEntries(Object.entries(vals).map(([k, v]) => [k, String(v)])) });
-        const res = await fetch(`/api/predict?${qs.toString()}`, { signal: ctrl.signal });
+        // Updated to use POST method and send data in a JSON body
+        const res = await fetch(`/api/predict`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            mode: mode,
+            route: routeId,
+            inputs: vals
+          }),
+          signal: ctrl.signal
+        });
+        
         if (!res.ok) throw new Error("bad response");
         const data = await res.json();
         setPred({ delayMinutes: Number(data.delayMinutes ?? data.delay ?? 0), probability: Number(data.probability ?? data.prob ?? 0) });
@@ -460,6 +474,7 @@ export default function DelayAtlas() {
         setLoading(false);
       }
     }, 250);
+    
     return () => {
       clearTimeout(t);
       ctrl.abort();
