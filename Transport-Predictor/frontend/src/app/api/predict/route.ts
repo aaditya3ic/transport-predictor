@@ -20,11 +20,19 @@ export async function POST(req: Request) {
       body: JSON.stringify(payload),
     });
 
-    const data = await upstream.json();
-    return NextResponse.json(data, { status: upstream.status });
+    const rawText = await upstream.text();
+    try {
+      const data = JSON.parse(rawText);
+      return NextResponse.json(data, { status: upstream.status });
+    } catch {
+      return NextResponse.json(
+        { error: "Upstream did not return JSON", status: upstream.status, raw: rawText.slice(0, 300) },
+        { status: 502 }
+      );
+    }
   } catch (error) {
     return NextResponse.json(
-      { error: "Prediction request failed" },
+      { error: error instanceof Error ? error.message : "Prediction request failed" },
       { status: 500 }
     );
   }
