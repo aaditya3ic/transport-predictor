@@ -446,41 +446,71 @@ export default function DelayAtlas() {
   // Fetch prediction (debounced) whenever inputs change.
 
 // Fetch prediction (debounced) whenever inputs change.
-  useEffect(() => {
+useEffect(() => {
     const ctrl = new AbortController();
     const t = setTimeout(async () => {
       setLoading(true);
       try {
-        // Updated to use POST method and send data in a JSON body
-        const res = await fetch(`/api/predict`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({
-            mode: mode,
-            route: routeId,
-            inputs: vals
-          }),
-          signal: ctrl.signal
+        const hour = String(vals.hour ?? 9).padStart(2, "0");
+        const isoTime = `${new Date().toISOString().slice(0, 10)}T${hour}:00:00`;
+
+        let payload: Record<string, unknown>;
+        if (mode === "train") {
+          const carrierLower = route.carrier.toLowerCase();
+          const trainType = carrierLower.includes("rajdhani")
+            ? "Rajdhani"
+            : carrierLower.includes("shatabdi")
+              ? "Shatabdi"
+              : "Express";
+
+          payload = {
+            mode: "train",
+            train_number: route.number,
+            train_type: trainType,
+            origin_station: route.fromCode,
+            destination_station: route.toCode,
+            scheduled_departure: isoTime,
+            fog_index: Number(((vals.season ?? 0) / 10).toFixed(2)),
+            prior_delay_minutes: Math.round((vals.congestion ?? 0) * 5 + (vals.weather ?? 0) * 3),
+          };
+        } else {
+          payload = {
+            mode: "flight",
+            airline_code: route.number.split(" ")[0],
+            flight_number: route.number,
+            origin_airport: route.fromCode,
+            destination_airport: route.toCode,
+            departure_time: isoTime,
+            visibility_meters: Math.max(200, 5000 - (vals.weather ?? 0) * 480),
+            wind_speed_kmh: (vals.congestion ?? 0) * 4 + (vals.season ?? 0) * 2,
+          };
+        }
+
+        const res = await fetch("/api/predict", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+          signal: ctrl.signal,
         });
-        
+
         if (!res.ok) throw new Error("bad response");
         const data = await res.json();
-        setPred({ delayMinutes: Number(data.delayMinutes ?? data.delay ?? 0), probability: Number(data.probability ?? data.prob ?? 0) });
+        setPred({
+          delayMinutes: Number(data.predicted_delay_minutes ?? data.delayMinutes ?? 0),
+          probability: Number(data.delay_probability ?? data.probability ?? 0),
+        });
       } catch (e) {
         if ((e as Error).name !== "AbortError") setPred(null);
       } finally {
         setLoading(false);
       }
     }, 250);
-    
+
     return () => {
       clearTimeout(t);
       ctrl.abort();
     };
-  }, [mode, routeId, vals]);
-
+  }, [mode, route, vals]);
   const delay = pred?.delayMinutes ?? 0;
   const prob = Math.round(Math.min(Math.max(pred?.probability ?? 0, 0), 1) * 100);
   const status = !pred ? "idle" : delay <= 10 ? "ontime" : delay <= 40 ? "minor" : "major";
