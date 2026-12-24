@@ -7,6 +7,10 @@ from pydantic import BaseModel, Field
 
 app = FastAPI(title="Transport Delay Predictor API")
 
+@app.api_route("/health", methods=["GET", "HEAD"])
+def health_check():
+    return {"status": "ok"}
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[
